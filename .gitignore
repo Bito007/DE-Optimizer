@@ -1,0 +1,19 @@
+# Executáveis e binários (vão em Releases, não no código)
+*.exe
+*.dll
+*.pdb
+*.zip
+
+# Saída de compilação
+out/
+bin/
+obj/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# Arquivos do sistema
+Thumbs.db
+desktop.ini
