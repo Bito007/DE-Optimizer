@@ -1,6 +1,8 @@
 # DE Optimizer
 
-Otimizador de Windows 10/11 para PCs fracos rodarem jogos. Presets de intensidade, limpeza, Modo Jogo com overlay de FPS, resolução automática por jogo e reversão de cada ajuste. Feito em C# (WinForms), portátil, sem instalador.
+Eu tinha vários programas de otimização instalados no meu computador, e cada um fazia uma coisa diferente: um limpava arquivos, outro liberava memória, outro ajustava o desempenho, outro mexia nos serviços. O DE Optimizer nasceu da vontade de juntar tudo isso em um único programa.
+
+Além disso, muitas otimizações do Windows existem, mas dão trabalho: é preciso procurar a opção certa no registro, nos serviços, nas configurações de energia ou em ferramentas escondidas, e isso leva tempo. O DE Optimizer deixa esse caminho mais fácil e mais rápido: você escolhe um preset, vê o que está ativo no seu PC e aplica (ou desfaz) cada ajuste em poucos cliques.
 
 > Criado por **Dias Experience**.
 
