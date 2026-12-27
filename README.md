@@ -13,7 +13,12 @@ Além disso, muitas otimizações do Windows existem, mas dão trabalho: é prec
 - **Conferir otimizações:** verificação item por item, com relatório em `.txt`.
 - **Modo Jogo:** prioridades de processo, overlay de FPS/CPU/RAM/GPU e lista "Meus jogos" com turbo automático.
 - **Resolução automática por jogo.**
-- **Limpeza, Memória, Navegador, Desempenho, Programas, Inicialização, Arquivos, Interface, Serviços, Privacidade e Proteção.**
+- **Segundo plano:** mostra os programas abertos sem janela, explica o que são e permite encerrar ou bloquear os que você não usa. O bloqueio tira o programa da inicialização e o encerra se ele voltar escondido. O Windows e o antivírus ficam protegidos, e tudo pode ser desbloqueado.
+- **Teste de internet:** ping, perda de pacotes e comparação de servidores de DNS. O app não troca o DNS, só mostra como fazer.
+- **Saúde do PC:** aviso de falha no SSD/HD, alerta de calor e aviso de driver de vídeo antigo com link para o site oficial.
+- **Drivers:** procura drivers novos pelo Windows Update uma vez por semana e só instala os que você confirmar, com ponto de restauração antes. A BIOS não é instalada pelo app.
+- **Assistente de primeiro uso:** três perguntas para sugerir o nível ideal.
+- **Seis áreas:** Início, Limpeza (limpeza rápida, arquivos e programas), Memória (RAM, segundo plano e navegadores), Jogos (Modo Jogo, resolução e internet), Ajustes (desempenho, interface, serviços, privacidade e inicialização) e Configurações (geral, saúde do PC, drivers e antivírus).
 - **Abre sozinho em segundo plano** ao ligar o PC (bandeja do sistema), com opção de desligar.
 - Tema escuro.
 
@@ -27,13 +32,13 @@ Além disso, muitas otimizações do Windows existem, mas dão trabalho: é prec
 
 1. Baixe o `DEOptimizer-vX.X.exe` na aba [Releases](../../releases).
 2. Execute como administrador.
-3. Escolha um preset na aba **Início** e aplique. Tudo pode ser revertido.
+3. Escolha um nível em **Início** e aplique. Tudo pode ser revertido.
 
 > **Recomendado:** crie um ponto de restauração do Windows antes de aplicar os ajustes.
 
 ## Aviso do antivírus
 
-Por mexer em registro, serviços e tarefas agendadas, o Windows Defender e outros antivírus podem dar **falso positivo**. O código é aberto, então você pode revisar o que o app faz. O DE Optimizer **não se adiciona às exclusões do antivírus sozinho**: a aba Proteção apenas copia o caminho da pasta e abre a Segurança do Windows para você decidir.
+Por mexer em registro, serviços e tarefas agendadas, o Windows Defender e outros antivírus podem dar **falso positivo**. O código é aberto, então você pode revisar o que o app faz. O DE Optimizer **não se adiciona às exclusões do antivírus sozinho**: a tela **Configurações › Antivírus** apenas copia o caminho da pasta e abre a Segurança do Windows para você decidir.
 
 ## Como compilar
 

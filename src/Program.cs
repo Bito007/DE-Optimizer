@@ -10,8 +10,8 @@ using DEOptimizer.Core;
 [assembly: System.Reflection.AssemblyDescription("Otimizador de Windows para PCs fracos rodarem jogos")]
 [assembly: System.Reflection.AssemblyCompany("Dias Experience")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright © 2026 Dias Experience")]
-[assembly: System.Reflection.AssemblyVersion("2.4.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.7.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.7.0.0")]
 
 namespace DEOptimizer
 {

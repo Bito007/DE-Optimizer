@@ -17,43 +17,34 @@ namespace DEOptimizer.UI
         readonly MainForm M;
         readonly Panel _host, _bar;
         readonly DarkList _list;
-        readonly Lbl _info;
+        readonly Lbl _info, _empty;
         readonly FlatBtn _scan, _del, _open;
-        readonly ComboBox _min;
-        readonly FlatBtn[] _modes = new FlatBtn[4];
-        int _mode; // 0 grandes, 1 baixados, 2 duplicados
+        readonly Drop _min;
+        readonly FlatBtn _pick;
+        readonly Segments _modes;
+        int _mode; // 0 grandes, 1 baixados, 2 duplicados, 3 pastas vazias
         string _root;
         CancellationTokenSource _cts;
         bool _working;
         List<FoundFile> _found = new List<FoundFile>();
 
-        public FilesPage(MainForm m) : base("Arquivos", "Encontre arquivos grandes, baixados e duplicados para liberar espaço")
+        public FilesPage(MainForm m) : base("", "Ache o que ocupa espaço e mande para a Lixeira")
         {
             M = m;
             _root = FileScan.UserProfile;
             Controls.Remove(Body);
 
             _host = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
-            int padL = Theme.S(28), padR = Theme.S(20), barH = Theme.S(88);
+            int padR = Theme.S(12), barH = Theme.S(94);
 
             _bar = new Panel { BackColor = Theme.Bg };
-            string[] names = { "Arquivos grandes", "Baixados", "Duplicados", "Pastas vazias" };
-            int x = 0;
-            for (int i = 0; i < 4; i++)
-            {
-                int idx = i;
-                var b = new FlatBtn(names[i], i == 0) { Location = new Point(x, Theme.S(6)) };
-                b.Click += (s, e) => SetMode(idx);
-                _modes[i] = b; _bar.Controls.Add(b);
-                x += b.Width + Theme.S(8);
-            }
-            _min = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Theme.CardHover, ForeColor = Theme.Text, Width = Theme.S(150), Location = new Point(0, Theme.S(48)) };
-            _min.Items.AddRange(new object[] { "Acima de 50 MB", "Acima de 100 MB", "Acima de 500 MB", "Acima de 1 GB" });
-            _min.SelectedIndex = 1;
-            var pick = new FlatBtn("Escolher pasta…") { Location = new Point(_min.Right + Theme.S(8), Theme.S(44)) };
-            pick.Click += (s, e) => { using (var d = new FolderBrowserDialog { SelectedPath = _root }) if (d.ShowDialog(this) == DialogResult.OK) { _root = d.SelectedPath; UpdateInfo(); } };
-            _info = new Lbl("", Theme.Small, Theme.Muted) { Location = new Point(pick.Right + Theme.S(12), Theme.S(54)), AutoSize = false, Size = new Size(Theme.S(520), Theme.S(20)) };
-            _bar.Controls.AddRange(new Control[] { _min, pick, _info });
+            _modes = new Segments(new[] { "Grandes", "Baixados", "Duplicados", "Pastas vazias" }) { Location = new Point(0, 0) };
+            _modes.Changed += SetMode;
+            _min = new Drop("Acima de 50 MB", "Acima de 100 MB", "Acima de 500 MB", "Acima de 1 GB") { Width = Theme.S(156), Location = new Point(0, Theme.S(48)), AccessibleName = "Tamanho mínimo", SelectedIndex = 1 };
+            _pick = new FlatBtn("Escolher pasta…") { Location = new Point(_min.Right + Theme.S(8), Theme.S(48)) };
+            _pick.Click += (s, e) => { using (var d = new FolderBrowserDialog { SelectedPath = _root }) if (d.ShowDialog(this) == DialogResult.OK) { _root = d.SelectedPath; UpdateInfo(); } };
+            _info = new Lbl("", Theme.Small, Theme.Muted, false) { Height = Theme.S(20), AutoEllipsis = true };
+            _bar.Controls.AddRange(new Control[] { _modes, _min, _pick, _info });
 
             _list = new DarkList { CheckBoxes = true };
             _list.Columns.Add("Arquivo", Theme.S(300));
@@ -63,32 +54,41 @@ namespace DEOptimizer.UI
             _list.DoubleClick += (s, e) => OpenSelected();
             _list.ItemChecked += (s, e) => UpdateDel();
 
+            _empty = new Lbl("", Theme.Body, Theme.Muted, false) { BackColor = Theme.Card, TextAlign = ContentAlignment.MiddleCenter };
+            _host.Controls.Add(_empty);
             _host.Controls.Add(_list);
             _host.Controls.Add(_bar);
             _host.Resize += (s, e) =>
             {
-                _bar.SetBounds(padL, 0, _host.Width - padL - padR, barH);
-                _list.SetBounds(padL, barH, _host.Width - padL - padR, _host.Height - barH - Theme.S(12));
+                _bar.SetBounds(0, 0, _host.Width - padR, barH);
+                _empty.SetBounds(0, barH, _host.Width - padR, _host.Height - barH - Theme.S(12));
+                UpdateInfo();
+                _list.SetBounds(0, barH, _host.Width - padR, _host.Height - barH - Theme.S(12));
                 _list.FitColumns(2.2f, 2.6f, 0, 0);
             };
             Controls.Add(_host);
             _host.BringToFront();
 
-            _del = AddAction("Enviar p/ lixeira", async () => await DeleteChecked());
-            _del.Fill = Color.FromArgb(120, 50, 52); _del.Enabled = false;
+            _del = AddAction("Enviar para a Lixeira", async () => await DeleteChecked());
+            _del.Enabled = false;
             _open = AddAction("Abrir pasta", () => OpenSelected());
             _scan = AddAction("Analisar", async () => await Scan(), true);
             UpdateInfo();
+            Empty("Clique em Analisar para procurar.");
         }
 
         void SetMode(int m)
         {
             _mode = m;
-            for (int i = 0; i < 3; i++) { _modes[i].Primary = i == m; _modes[i].Invalidate(); }
-            _min.Visible = (m == 0 || m == 2);
+            _min.Visible = m == 0 || m == 2;
+            _pick.Visible = m != 1;
             UpdateInfo();
             _list.Items.Clear(); _found.Clear(); UpdateDel();
+            Empty("Clique em Analisar para procurar.");
         }
+
+        /// <summary>Texto no lugar da lista vazia; nulo esconde.</summary>
+        void Empty(string text) { _empty.Text = text ?? ""; _empty.Visible = text != null; _list.Visible = text == null; }
 
         long MinBytes()
         {
@@ -97,16 +97,19 @@ namespace DEOptimizer.UI
 
         void UpdateInfo()
         {
-            if (_mode == 1) _info.Text = "Pasta: " + FileScan.Downloads;
-            else if (_mode == 3) _info.Text = "Procura pastas sem nenhum arquivo em  " + _root;
-            else _info.Text = "Pasta: " + _root + "   (use \"Escolher pasta\" para mudar)";
+            _info.Text = _mode == 1 ? FileScan.Downloads : _root;
+            // Cada modo mostra só os controles que usa; os outros encostam à esquerda
+            bool min = _mode == 0 || _mode == 2, pick = _mode != 1;
+            _pick.Left = min ? _min.Right + Theme.S(8) : 0;
+            int x = pick ? _pick.Right + Theme.S(12) : Theme.S(2);
+            _info.SetBounds(x, Theme.S(57), Math.Max(50, _bar.Width - x), Theme.S(20));
         }
 
         async Task Scan()
         {
             if (_working) { _cts?.Cancel(); return; }
             _working = true; _scan.Text = "Parar"; _scan.Invalidate(); _del.Enabled = false;
-            _list.Items.Clear(); _found.Clear();
+            _list.Items.Clear(); _found.Clear(); Empty("Procurando…");
             _cts = new CancellationTokenSource();
             var ct = _cts.Token;
             long min = MinBytes();
@@ -134,12 +137,14 @@ namespace DEOptimizer.UI
                         : $"{res.Count} arquivos · {Cleaner.Fmt(sum)} no total", Theme.Good);
                 }
             }
-            catch (Exception ex) { Log.Error("FileScan", ex); M.SetStatus("Erro ao procurar arquivos.", Theme.Warn); }
+            catch (Exception ex) { Log.Error("FileScan", ex); Empty("Não deu para concluir a busca. Tente outra pasta."); M.SetStatus("Erro ao procurar arquivos.", Theme.Warn); }
             _working = false; _scan.Text = "Analisar"; _scan.Invalidate();
         }
 
         void Populate()
         {
+            // Antes do BeginUpdate: religar o desenho de uma lista escondida deixa ela em branco ao reaparecer
+            Empty(_found.Count == 0 ? "Nada encontrado aqui." : null);
             _list.BeginUpdate();
             _list.Items.Clear();
             _list.Columns[0].Text = _mode == 3 ? "Pasta vazia" : "Arquivo";
@@ -162,14 +167,15 @@ namespace DEOptimizer.UI
                 _list.Items.Add(it);
             }
             _list.EndUpdate();
+            _list.FitColumns(2.2f, 2.6f, 0, 0);
             UpdateDel();
         }
 
         void UpdateDel()
         {
             int n = _list.CheckedItems.Count;
-            _del.Text = n > 0 ? $"Enviar {n} p/ lixeira" : "Enviar p/ lixeira";
-            using (var g = CreateGraphics()) _del.Width = TextRenderer.MeasureText(g, _del.Text, _del.Font).Width + Theme.S(32);
+            _del.Text = n > 0 ? $"Enviar {n} para a Lixeira" : "Enviar para a Lixeira";
+            _del.FitWidth();
             _del.Enabled = n > 0 && !_working;
         }
 
@@ -205,64 +211,52 @@ namespace DEOptimizer.UI
     public class ResolutionPage : Page
     {
         readonly MainForm M;
-        readonly Lbl _curV, _recoL;
-        readonly ComboBox _modes;
-        readonly Panel _rulesHost;
+        readonly Lbl _curV;
+        readonly Row _recoRow;
+        readonly Drop _modes;
+        readonly Stack _rulesHost;
         readonly Toggle _auto;
         List<ScreenMode> _list = new List<ScreenMode>();
         ScreenMode? _reco;
 
-        public ResolutionPage(MainForm m) : base("Resolução", "Diminua a resolução para ganhar FPS em jogos pesados")
+        public ResolutionPage(MainForm m) : base("", "Menos pixels na tela, mais FPS em jogos pesados")
         {
             M = m;
             var card = new Card { Height = Theme.S(96), Margin = new Padding(0, 0, 0, Theme.S(12)) };
-            card.Controls.Add(new Lbl("RESOLUÇÃO ATUAL", Theme.Small, Theme.Muted) { Location = new Point(Theme.S(18), Theme.S(14)) });
-            _curV = new Lbl("—", Theme.Big, Theme.Text) { Location = new Point(Theme.S(16), Theme.S(32)) };
+            card.Controls.Add(new Lbl("Resolução atual", Theme.Small, Theme.Muted) { Location = new Point(Theme.S(16), Theme.S(14)) });
+            _curV = new Lbl("—", Theme.H1, Theme.Text) { Location = new Point(Theme.S(13), Theme.S(36)) };
             card.Controls.Add(_curV);
-            _modes = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Theme.CardHover, ForeColor = Theme.Text, Width = Theme.S(220), Anchor = AnchorStyles.Top | AnchorStyles.Right };
-            var apply = new FlatBtn("Aplicar", true) { Width = Theme.S(100), Anchor = AnchorStyles.Top | AnchorStyles.Right };
-            var restore = new FlatBtn("Restaurar padrão") { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            _modes = new Drop { Width = Theme.S(200), AccessibleName = "Resolução" };
+            var apply = new FlatBtn("Aplicar", true) { Width = Theme.S(100) };
             apply.Click += (s, e) => ApplySelected();
-            restore.Click += (s, e) => { var all = Display.Available(); if (all.Count > 0) Display.Set(all[0], true); else Display.Restore(); Refresh2(); M.SetStatus("Resolução restaurada para a máxima do monitor (" + Display.Current() + ").", Theme.Good); };
-            card.Controls.AddRange(new Control[] { _modes, apply, restore });
+            card.Controls.AddRange(new Control[] { _modes, apply });
             card.Resize += (s, e) =>
             {
-                restore.Location = new Point(card.Width - restore.Width - Theme.S(18), Theme.S(52));
-                apply.Location = new Point(restore.Left - apply.Width - Theme.S(8), Theme.S(52));
-                _modes.Location = new Point(apply.Left - _modes.Width - Theme.S(8), Theme.S(54));
+                apply.Location = new Point(card.Width - apply.Width - Theme.S(16), Theme.S(30));
+                _modes.Location = new Point(apply.Left - _modes.Width - Theme.S(8), Theme.S(30));
             };
             Body.Controls.Add(card);
 
-            var reco = new Card { Height = Theme.S(84), Margin = new Padding(0, 0, 0, Theme.S(12)), Fill = Theme.AccentDim };
-            reco.Controls.Add(new Lbl("Recomendação para mais FPS", Theme.Bold, Color.White) { Location = new Point(Theme.S(18), Theme.S(14)) });
-            _recoL = new Lbl("Analisando…", Theme.Small, Color.FromArgb(200, 215, 245), false) { Location = new Point(Theme.S(18), Theme.S(40)), Size = new Size(Theme.S(560), Theme.S(36)) };
-            reco.Controls.Add(_recoL);
-            var recoBtn = new FlatBtn("Usar recomendada", true) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            var recoBtn = new FlatBtn("Usar recomendada");
             recoBtn.Click += (s, e) => { if (_reco != null) { Display.Set(_reco.Value, true); Refresh2(); M.SetStatus($"Resolução {_reco.Value} aplicada. Feche e reabra o jogo se já estiver aberto.", Theme.Good); } };
-            reco.Controls.Add(recoBtn);
-            reco.Resize += (s, e) => { recoBtn.Location = new Point(reco.Width - recoBtn.Width - Theme.S(18), (reco.Height - recoBtn.Height) / 2); _recoL.Width = reco.Width - recoBtn.Width - Theme.S(48); };
-            Body.Controls.Add(reco);
+            _recoRow = new Row("Recomendada para mais FPS", "Analisando…", recoBtn);
+            Body.Controls.Add(_recoRow);
+            var restore = new FlatBtn("Restaurar padrão");
+            restore.Click += (s, e) => { var all = Display.Available(); if (all.Count > 0) Display.Set(all[0], true); else Display.Restore(); Refresh2(); M.SetStatus("Resolução restaurada para a máxima do monitor (" + Display.Current() + ").", Theme.Good); };
+            Body.Controls.Add(new Row("Voltar ao normal", "Usa a resolução máxima do monitor.", restore));
 
-            Section("Trocar a resolução automaticamente por jogo");
+            Section("Trocar sozinho por jogo");
             _auto = new Toggle { On = ResolutionWatcher.Enabled };
             _auto.Toggled += (s, e) => { ResolutionWatcher.Enabled = _auto.On; M.SetStatus(_auto.On ? "Troca automática ligada." : "Troca automática desligada."); };
             Body.Controls.Add(new Row("Ativar troca automática", "Quando um jogo da lista abrir, a resolução muda sozinha; ao fechar, volta ao padrão.", _auto));
 
-            var addRow = new Card { Height = Theme.S(60), Margin = new Padding(0, 0, 0, Theme.S(8)) };
-            var addL = new Lbl("Adicione um jogo e a resolução que ele deve usar", Theme.Body, Theme.Text) { Location = new Point(Theme.S(16), Theme.S(20)) };
-            var addBtn = new FlatBtn("Procurar .exe", true) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            var addBtn = new FlatBtn("Procurar .exe");
             addBtn.Click += (s, e) => AddRule();
-            var openBtn = new FlatBtn("Escolher jogo aberto") { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            var openBtn = new FlatBtn("Escolher jogo aberto");
             openBtn.Click += (s, e) => AddFromOpen(openBtn);
-            addRow.Controls.Add(addL); addRow.Controls.Add(addBtn); addRow.Controls.Add(openBtn);
-            addRow.Resize += (s, e) =>
-            {
-                addBtn.Location = new Point(addRow.Width - addBtn.Width - Theme.S(16), (addRow.Height - addBtn.Height) / 2);
-                openBtn.Location = new Point(addBtn.Left - openBtn.Width - Theme.S(8), addBtn.Top);
-            };
-            Body.Controls.Add(addRow);
+            Body.Controls.Add(new Row("Adicionar um jogo", "Escolha o jogo e a resolução que ele deve usar.", RamPage.Pair(openBtn, addBtn)));
 
-            _rulesHost = new Panel { BackColor = Theme.Bg, Height = Theme.S(10), Margin = new Padding(0) };
+            _rulesHost = new Stack { Scrollable = false, Height = Theme.S(10), Padding = new Padding(0), Margin = new Padding(0) };
             Body.Controls.Add(_rulesHost);
 
             AddAction("Atualizar", () => Refresh2());
@@ -273,14 +267,14 @@ namespace DEOptimizer.UI
             var cur = Display.Current();
             _curV.Text = cur.W > 0 ? $"{cur.W} × {cur.H}" + (cur.Freq > 0 ? $"  ·  {cur.Freq} Hz" : "") : "indisponível";
             _list = Display.Available();
-            _modes.Items.Clear();
-            foreach (var m in _list) _modes.Items.Add(m.ToString() + (m.Ratio != "" ? "   " + m.Ratio : ""));
+            _modes.SetItems(_list.Select(m => m.ToString() + (m.Ratio != "" ? "   " + m.Ratio : "")));
             int idx = _list.FindIndex(m => m.W == cur.W && m.H == cur.H);
             if (idx >= 0) _modes.SelectedIndex = idx;
             _reco = Display.RecommendForFps();
-            _recoL.Text = _reco != null
-                ? $"Troque para {_reco.Value} ({_reco.Value.Ratio}). Menos pixels para a placa de vídeo desenhar = mais quadros por segundo."
+            _recoRow.DescL.Text = _reco != null
+                ? $"{_reco.Value} ({_reco.Value.Ratio}): a placa de vídeo desenha menos pixels."
                 : "Sua resolução já está entre as mais leves disponíveis.";
+            _recoRow.Side.Enabled = _reco != null;
             LoadRules();
         }
 
@@ -342,14 +336,13 @@ namespace DEOptimizer.UI
             foreach (Control c in _rulesHost.Controls.Cast<Control>().ToList()) c.Dispose();
             _rulesHost.Controls.Clear();
             var rules = ResolutionWatcher.Rules();
-            int y = 0;
             if (rules.Count == 0)
-                _rulesHost.Controls.Add(new Lbl("Nenhum jogo configurado ainda.", Theme.Small, Theme.Muted) { Location = new Point(Theme.S(2), 0) });
+                _rulesHost.Controls.Add(new Lbl("Nenhum jogo configurado ainda.", Theme.Small, Theme.Muted, false) { Height = Theme.S(22), Margin = new Padding(Theme.S(2), 0, 0, 0) });
             foreach (var r in rules)
             {
                 string exe = r.Key;
                 var side = new Panel { BackColor = Theme.Card, Height = Theme.S(36) };
-                var opt = new FlatBtn("Opções ▾");
+                var opt = new FlatBtn("Opções");
                 var rm = new FlatBtn("Remover");
                 opt.Location = new Point(0, 0); rm.Location = new Point(opt.Width + Theme.S(8), 0);
                 side.Width = opt.Width + rm.Width + Theme.S(8);
@@ -365,12 +358,10 @@ namespace DEOptimizer.UI
                 how += ResolutionWatcher.ForegroundOnly(exe) ? "  ·  só em primeiro plano" : "  ·  enquanto estiver aberto";
                 if (exe == "robloxplayerbeta") how += "  ·  inclui launcher, Bloxstrap e versão da Store";
                 if (ResolutionWatcher.ActiveExe == exe) how += "  ·  ATIVO agora";
-                var row = new Row(ResolutionWatcher.DisplayName(exe), how, side) { Location = new Point(0, y), Width = _rulesHost.Width, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top };
+                var row = new Row(ResolutionWatcher.DisplayName(exe), how, side);
                 _rulesHost.Controls.Add(row);
-                row.PerformLayout();
-                y += row.Height + Theme.S(8);
             }
-            _rulesHost.Height = Math.Max(Theme.S(26), y);
+            _rulesHost.PerformLayout();
             Body.PerformLayout();
         }
 
@@ -454,21 +445,20 @@ namespace DEOptimizer.UI
         readonly MainForm M;
         readonly Panel _host, _bar;
         readonly DarkList _list;
-        readonly TextBox _search;
+        readonly SearchBox _search;
         List<InstalledApp> _apps = new List<InstalledApp>();
 
-        public ProgramsPage(MainForm m) : base("Programas", "Desinstale programas e libere espaço (como o Geek Uninstaller)")
+        public ProgramsPage(MainForm m) : base("", "Desinstale o que você não usa")
         {
             M = m;
             Controls.Remove(Body);
             _host = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
-            int padL = Theme.S(28), padR = Theme.S(20), barH = Theme.S(52);
+            int padR = Theme.S(12), barH = Theme.S(48);
 
             _bar = new Panel { BackColor = Theme.Bg };
-            var sl = new Lbl("Buscar:", Theme.Body, Theme.Muted) { Location = new Point(0, Theme.S(14)) };
-            _search = new TextBox { BorderStyle = BorderStyle.FixedSingle, BackColor = Theme.CardHover, ForeColor = Theme.Text, Width = Theme.S(280), Location = new Point(Theme.S(60), Theme.S(10)), Font = Theme.Body };
-            _search.TextChanged += (s, e) => Filter();
-            _bar.Controls.Add(sl); _bar.Controls.Add(_search);
+            _search = new SearchBox("Buscar programa ou fabricante") { Width = Theme.S(340) };
+            _search.Box.TextChanged += (s, e) => Filter();
+            _bar.Controls.Add(_search);
 
             _list = new DarkList();
             _list.Columns.Add("Programa", Theme.S(330));
@@ -482,16 +472,24 @@ namespace DEOptimizer.UI
             _host.Controls.Add(_bar);
             _host.Resize += (s, e) =>
             {
-                _bar.SetBounds(padL, 0, _host.Width - padL - padR, barH);
-                _list.SetBounds(padL, barH, _host.Width - padL - padR, _host.Height - barH - Theme.S(12));
+                _bar.SetBounds(0, 0, _host.Width - padR, barH);
+                _list.SetBounds(0, barH, _host.Width - padR, _host.Height - barH - Theme.S(12));
                 _list.FitColumns(2.4f, 1.8f, 0, 0, 0);
             };
             Controls.Add(_host);
             _host.BringToFront();
 
-            AddAction("Atualizar", () => Reload());
-            AddAction("Forçar remoção", async () => await ForceRemove());
-            AddAction("Desinstalação profunda", async () => await Uninstall(true));
+            // Do mais comum para o mais raro: um botão principal e o resto num menu
+            FlatBtn more = null;
+            more = AddAction("Mais opções", () =>
+            {
+                var m = new ContextMenuStrip { ShowImageMargin = false };
+                m.Items.Add("Desinstalação profunda (remove também o que sobrar)", null, async (s, e) => await Uninstall(true));
+                m.Items.Add("Forçar remoção (programa quebrado)", null, async (s, e) => await ForceRemove());
+                m.Items.Add(new ToolStripSeparator());
+                m.Items.Add("Atualizar lista", null, (s, e) => Reload());
+                m.Show(more, new Point(0, more.Height));
+            });
             AddAction("Desinstalar", async () => await Uninstall(false), true);
         }
 
@@ -531,7 +529,7 @@ namespace DEOptimizer.UI
 
         void Filter()
         {
-            string q = _search.Text.Trim();
+            string q = _search.Box.Text.Trim();
             _list.BeginUpdate();
             _list.Items.Clear();
             foreach (var a in _apps.Where(a => q.Length == 0 || a.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 || (a.Publisher ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0))
@@ -544,6 +542,7 @@ namespace DEOptimizer.UI
                 _list.Items.Add(it);
             }
             _list.EndUpdate();
+            _list.FitColumns(2.4f, 1.8f, 0, 0, 0);
         }
 
         async Task Uninstall(bool deep)
@@ -556,7 +555,7 @@ namespace DEOptimizer.UI
             if (MessageBox.Show(this, msg, "DE Optimizer", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
 
             if (!Programs.Uninstall(a)) { M.SetStatus("Não foi possível iniciar a desinstalação de " + a.Name + ".", Theme.Warn); return; }
-            if (!deep) { M.SetStatus("Abrindo o desinstalador de " + a.Name + "… depois clique em Atualizar.", Theme.Good); return; }
+            if (!deep) { M.SetStatus("Abrindo o desinstalador de " + a.Name + "… depois use Mais opções, Atualizar lista.", Theme.Good); return; }
 
             MessageBox.Show(this, "Conclua a desinstalação na janela do programa.\n\nQuando terminar, clique em OK para procurar os resquícios.",
                 "Desinstalação profunda", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -591,12 +590,12 @@ namespace DEOptimizer.UI
             Paint += (s, e) => { using (var p = new Pen(Theme.Border)) e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1); };
 
             Controls.Add(new Lbl((force ? "Forçar remoção de " : "Resquícios de ") + appName, Theme.H2, Theme.Text) { Location = new Point(Theme.S(24), Theme.S(20)) });
-            Controls.Add(new Lbl($"{items.Count} itens encontrados. Marque o que remover.",
+            Controls.Add(new Lbl((items.Count == 1 ? "1 item encontrado" : items.Count + " itens encontrados") + ". Marque o que remover.",
                 Theme.Small, Theme.Muted) { Location = new Point(Theme.S(24), Theme.S(50)) });
 
             _list = new DarkList { CheckBoxes = true, Location = new Point(Theme.S(24), Theme.S(80)), Size = new Size(Theme.S(592), Theme.S(330)) };
-            _list.Columns.Add("Tipo", Theme.S(70));
-            _list.Columns.Add("Local", Theme.S(430));
+            _list.Columns.Add("Tipo", Theme.S(104));
+            _list.Columns.Add("Local", Theme.S(390));
             _list.Columns.Add("Tamanho", Theme.S(86), HorizontalAlignment.Right);
             foreach (var it in items)
             {
@@ -607,13 +606,14 @@ namespace DEOptimizer.UI
             }
             _list.ItemChecked += (s, e) => { if (e.Item.Tag is Leftover lo) lo.Selected = e.Item.Checked; };
             Controls.Add(_list);
+            Shown += (s, e) => _list.FitColumns(0, 1, 0);
 
             var warn = new Lbl("As pastas vão para a Lixeira (dá para recuperar). As chaves de registro são salvas num backup .reg antes de apagar.",
                 Theme.Small, Theme.Warn, false) { Location = new Point(Theme.S(24), Theme.S(420)), Size = new Size(Theme.S(592), Theme.S(34)) };
             Controls.Add(warn);
 
             var ok = new FlatBtn("Remover marcados", true) { Location = new Point(Theme.S(468), Theme.S(458)), Width = Theme.S(148) };
-            ok.Fill = Color.FromArgb(120, 50, 52);
+            ok.Fill = Color.FromArgb(178, 52, 56);
             var cancel = new FlatBtn("Cancelar") { Location = new Point(Theme.S(360), Theme.S(458)), Width = Theme.S(100) };
             ok.Click += (s, e) => { DialogResult = DialogResult.OK; Close(); };
             cancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
@@ -631,13 +631,13 @@ namespace DEOptimizer.UI
             BackColor = Theme.Card; ForeColor = Theme.Text; ClientSize = new Size(Theme.S(360), Theme.S(200)); ShowInTaskbar = false;
             Paint += (s, e) => { using (var p = new Pen(Theme.Border)) e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1); };
             Controls.Add(new Lbl("Qual resolução este jogo deve usar?", Theme.Bold, Theme.Text) { Location = new Point(Theme.S(20), Theme.S(20)) });
-            var combo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Theme.CardHover, ForeColor = Theme.Text, Width = Theme.S(320), Location = new Point(Theme.S(20), Theme.S(56)) };
-            foreach (var m in modes) combo.Items.Add(m.ToString() + (m.Ratio != "" ? "   " + m.Ratio : "") + (reco != null && m.Equals(reco.Value) ? "   ★ recomendada" : ""));
-            combo.SelectedIndex = reco != null ? Math.Max(0, modes.FindIndex(m => m.Equals(reco.Value))) : 0;
+            var combo = new Drop { Width = Theme.S(320), Location = new Point(Theme.S(20), Theme.S(60)), AccessibleName = "Resolução do jogo" };
+            combo.SetItems(modes.Select(m => m.ToString() + (m.Ratio != "" ? "   " + m.Ratio : "") + (reco != null && m.Equals(reco.Value) ? "   recomendada" : "")));
+            if (modes.Count > 0) combo.SelectedIndex = reco != null ? Math.Max(0, modes.FindIndex(m => m.Equals(reco.Value))) : 0;
             Controls.Add(combo);
             var ok = new FlatBtn("Confirmar", true) { Location = new Point(Theme.S(232), Theme.S(140)), Width = Theme.S(108) };
             var cancel = new FlatBtn("Cancelar") { Location = new Point(Theme.S(118), Theme.S(140)), Width = Theme.S(106) };
-            ok.Click += (s, e) => { Selected = modes[combo.SelectedIndex]; DialogResult = DialogResult.OK; Close(); };
+            ok.Click += (s, e) => { if (combo.SelectedIndex < 0) return; Selected = modes[combo.SelectedIndex]; DialogResult = DialogResult.OK; Close(); };
             cancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
             Controls.Add(ok); Controls.Add(cancel);
         }
@@ -650,28 +650,28 @@ namespace DEOptimizer.UI
         readonly Lbl _val, _res;
         readonly DarkList _list;
         readonly Toggle _auto, _skip, _bg, _apps;
-        readonly ComboBox _interval;
+        readonly Drop _interval;
         readonly List<TweakRow> _tweaks = new List<TweakRow>();
         readonly System.Windows.Forms.Timer _t;
         bool _loading;
 
         static readonly (string label, int sec)[] Intervals = { ("15 s", 15), ("30 s", 30), ("1 min", 60), ("2 min", 120), ("5 min", 300) };
 
-        public BrowserPage(MainForm m) : base("Navegador", "Otimiza qualquer navegador como o Firemin: Chrome, Edge, Firefox, Opera, Brave, Vivaldi…")
+        public BrowserPage(MainForm m) : base("", "Chrome, Edge, Firefox, Opera, Brave, Vivaldi e outros")
         {
             M = m;
             var c = new Card { Height = Theme.S(110), Margin = new Padding(0, 0, 0, Theme.S(12)) };
-            c.Controls.Add(new Lbl("RAM USADA PELOS NAVEGADORES", Theme.Small, Theme.Muted) { Location = new Point(Theme.S(18), Theme.S(16)) });
-            _val = new Lbl("—", Theme.Big, Theme.Text) { Location = new Point(Theme.S(16), Theme.S(34)) };
-            _res = new Lbl("", Theme.Small, Theme.Muted) { Location = new Point(Theme.S(18), Theme.S(82)) };
+            c.Controls.Add(new Lbl("RAM usada pelos navegadores", Theme.Small, Theme.Muted) { Location = new Point(Theme.S(16), Theme.S(16)) });
+            _val = new Lbl("—", Theme.Big, Theme.Text) { Location = new Point(Theme.S(13), Theme.S(32)) };
+            _res = new Lbl("", Theme.Small, Theme.Muted) { Location = new Point(Theme.S(16), Theme.S(82)) };
             var now = new FlatBtn("Otimizar agora", true);
             now.Click += async (s, e) => await TrimNow(now);
             c.Controls.AddRange(new Control[] { _val, _res, now });
-            c.Resize += (s, e) => now.Location = new Point(c.Width - now.Width - Theme.S(18), Theme.S(24));
+            c.Resize += (s, e) => now.Location = new Point(c.Width - now.Width - Theme.S(16), Theme.S(24));
             Body.Controls.Add(c);
 
-            Section("Navegadores e apps encontrados");
-            _list = new DarkList { Height = Theme.S(190), Margin = new Padding(0, 0, 0, Theme.S(6)) };
+            Section("Encontrados neste PC");
+            _list = new DarkList { Height = Theme.S(120), Margin = new Padding(0, 0, 0, Theme.S(12)) };
             _list.Columns.Add("Navegador", Theme.S(240));
             _list.Columns.Add("Situação", Theme.S(200));
             _list.Columns.Add("Processos", Theme.S(90), HorizontalAlignment.Right);
@@ -679,17 +679,13 @@ namespace DEOptimizer.UI
             _list.Resize += (s, e) => _list.FitColumns(1.5f, 1.3f, 0, 0);
             Body.Controls.Add(_list);
 
-            Section("Automático (enquanto o DE Optimizer estiver aberto ou na bandeja)");
-            _interval = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Theme.CardHover, ForeColor = Theme.Text, Width = Theme.S(74) };
-            foreach (var iv in Intervals) _interval.Items.Add(iv.label);
+            Section("Automático");
+            _interval = new Drop(Intervals.Select(x => x.label).ToArray()) { Width = Theme.S(84), AccessibleName = "Intervalo" };
             int cur = Array.FindIndex(Intervals, x => x.sec == BrowserOptimizer.IntervalSec);
             _interval.SelectedIndex = cur >= 0 ? cur : 1;
             _interval.SelectedIndexChanged += (s, e) => BrowserOptimizer.IntervalSec = Intervals[Math.Max(0, _interval.SelectedIndex)].sec;
             _auto = new Toggle { On = BrowserOptimizer.Enabled };
-            var host = new Panel { BackColor = Theme.Card, Size = new Size(_interval.Width + _auto.Width + Theme.S(14), Theme.S(28)) };
-            _interval.Location = new Point(0, Theme.S(2)); _auto.Location = new Point(_interval.Width + Theme.S(14), Theme.S(2));
-            host.Controls.Add(_interval); host.Controls.Add(_auto);
-            Body.Controls.Add(new Row("Liberar RAM dos navegadores automaticamente", "A cada intervalo escolhido, devolve ao Windows a memória que o navegador segura sem usar (técnica do Firemin). Abas não fecham.", host));
+            Body.Controls.Add(new Row("Liberar RAM dos navegadores a cada", "Devolve ao Windows a memória parada, com o DE Optimizer aberto ou na bandeja. As abas não fecham.", RamPage.Pair(_interval, _auto)));
             _auto.Toggled += (s, e) =>
             {
                 BrowserOptimizer.Enabled = _auto.On;
@@ -698,17 +694,17 @@ namespace DEOptimizer.UI
 
             _skip = new Toggle { On = BrowserOptimizer.SkipActive };
             _skip.Toggled += (s, e) => BrowserOptimizer.SkipActive = _skip.On;
-            Body.Controls.Add(new Row("Não mexer no navegador que você está usando", "Evita pequenas travadas: só otimiza navegadores que estão minimizados ou atrás de outra janela.", _skip));
+            Body.Controls.Add(new Row("Não mexer no navegador que você está usando", "Evita travadas: só otimiza os minimizados ou atrás de outra janela.", _skip));
 
             _bg = new Toggle { On = BrowserOptimizer.Background };
             _bg.Toggled += (s, e) => BrowserOptimizer.Background = _bg.On;
-            Body.Controls.Add(new Row("Navegador em segundo plano gasta menos CPU", "Quando você sai do navegador (ex.: abre um jogo), ele recebe prioridade abaixo do normal e o Modo Eficiência do Windows. Volta ao normal ao clicar nele.", _bg));
+            Body.Controls.Add(new Row("Navegador em segundo plano gasta menos CPU", "Ao abrir um jogo, ele cai de prioridade e entra no Modo Eficiência. Volta ao normal ao clicar nele.", _bg));
 
             _apps = new Toggle { On = BrowserOptimizer.IncludeApps };
             _apps.Toggled += (s, e) => { BrowserOptimizer.IncludeApps = _apps.On; Refresh2(); };
-            Body.Controls.Add(new Row("Incluir Discord, Spotify, Teams, WhatsApp e WebView2", "Esses apps são feitos com o mesmo motor do Chrome e também acumulam RAM.", _apps));
+            Body.Controls.Add(new Row("Incluir Discord, Spotify, Teams, WhatsApp e WebView2", "Usam o mesmo motor do Chrome e também acumulam RAM.", _apps));
 
-            Section("Configurações dos navegadores (valem para sempre, até desfazer)");
+            Section("Ajustes permanentes (valem até você desfazer)");
             foreach (var id in new[] { "browsersbg", "browsertabs" })
             {
                 var t = Catalog.Available.FirstOrDefault(x => x.Id == id);
@@ -719,8 +715,8 @@ namespace DEOptimizer.UI
                 Body.Controls.Add(r);
             }
             var clean = new FlatBtn("Abrir Limpeza");
-            clean.Click += (s, e) => M.GoTo("Limpeza");
-            Body.Controls.Add(new Row("Limpar cache e arquivos temporários dos navegadores", "Fica na aba Limpeza, com cadeado para não apagar histórico e logins.", clean));
+            clean.Click += (s, e) => M.GoTo("Limpeza rápida");
+            Body.Controls.Add(new Row("Limpar o cache dos navegadores", "Fica em Limpeza rápida, com cadeado no histórico e nos logins.", clean));
 
             AddAction("Atualizar", Refresh2);
             M.StateChanged += Sync;
@@ -767,7 +763,7 @@ namespace DEOptimizer.UI
                     ? $"Automático ligado · liberado nesta sessão: {BrowserOptimizer.TotalFreedMB:0} MB" +
                       (BrowserOptimizer.LastTrim > DateTime.MinValue ? $" · última vez {BrowserOptimizer.LastTrim:HH:mm:ss}" : "") +
                       (BrowserOptimizer.ManagedCount > 0 ? $" · {BrowserOptimizer.ManagedCount} processos em modo econômico" : "")
-                    : "Automático desligado — ligue abaixo para manter os navegadores leves sozinho.";
+                    : "Ligue o automático abaixo para manter os navegadores leves.";
             }
 
             int top = _list.TopItem?.Index ?? 0;
@@ -782,6 +778,9 @@ namespace DEOptimizer.UI
                 _list.Items.Add(it);
             }
             _list.EndUpdate();
+            // A lista cresce com o conteúdo, sem deixar um bloco vazio
+            int lh = Theme.S(34) + Math.Max(1, Math.Min(8, shown.Count)) * Theme.S(29);
+            if (_list.Height != lh) _list.Height = lh;
             try { if (top > 0 && top < _list.Items.Count) _list.TopItem = _list.Items[top]; } catch { }
         }
 

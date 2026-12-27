@@ -20,7 +20,8 @@ namespace DEOptimizer.UI
         readonly FlatBtn _restartBtn;
         RestartKind _pending = RestartKind.None;
         Timer _resTimer;
-        Timer _bg;
+        Timer _bg, _guard, _heat, _drv;
+        readonly HomePage _home;
         readonly List<(NavItem nav, Page page)> _pages = new List<(NavItem, Page)>();
         public NotifyIcon Tray;
         public bool StartInTray;
@@ -39,60 +40,61 @@ namespace DEOptimizer.UI
             DoubleBuffered = true;
             try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-            // Barra de título própria (minimalista)
-            _titleBar = new Panel { Dock = DockStyle.Top, Height = Theme.S(38), BackColor = Theme.Side };
-            var tl = new Lbl("DE Optimizer", Theme.Small, Theme.Muted) { Location = new Point(Theme.S(16), Theme.S(11)) };
-            _titleBar.Controls.Add(tl);
-            var close = TitleBtn("", () => Close(), Theme.Danger);
-            var min = TitleBtn("", () => WindowState = FormWindowState.Minimized, null);
+            ToolStripManager.Renderer = new DarkMenu();
+            MouseEventHandler drag = (s, e) => { if (e.Button == MouseButtons.Left) { Native.ReleaseCapture(); Native.SendMessage(Handle, 0xA1, 2, 0); } };
+
+            // Barra de título própria (só os botões; o nome já está na lateral)
+            _titleBar = new Panel { Dock = DockStyle.Top, Height = Theme.S(36), BackColor = Theme.Bg };
+            var close = TitleBtn("\uE8BB", "Fechar", () => Close(), Color.FromArgb(196, 43, 48));
+            var min = TitleBtn("\uE921", "Minimizar", () => WindowState = FormWindowState.Minimized, null);
             close.Dock = DockStyle.Right; min.Dock = DockStyle.Right;
             _titleBar.Controls.Add(min); _titleBar.Controls.Add(close);
-            MouseEventHandler drag = (s, e) => { if (e.Button == MouseButtons.Left) { Native.ReleaseCapture(); Native.SendMessage(Handle, 0xA1, 2, 0); } };
-            _titleBar.MouseDown += drag; tl.MouseDown += drag;
+            _titleBar.MouseDown += drag;
 
             // Barra lateral
-            _side = new Panel { Dock = DockStyle.Left, Width = Theme.S(224), BackColor = Theme.Side, Padding = new Padding(0, Theme.S(8), 0, 0) };
-            var logo = new Panel { Dock = DockStyle.Top, Height = Theme.S(74), BackColor = Theme.Side };
+            _side = new Panel { Dock = DockStyle.Left, Width = Theme.S(204), BackColor = Theme.Side };
+            var logo = new Panel { Dock = DockStyle.Top, Height = Theme.S(84), BackColor = Theme.Side };
+            logo.MouseDown += drag;
             logo.Paint += (s, e) =>
             {
                 var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                var r = new Rectangle(Theme.S(22), Theme.S(12), Theme.S(36), Theme.S(36));
-                using (var p = Theme.Round(r, Theme.S(10))) using (var b = new SolidBrush(Theme.Accent)) g.FillPath(b, p);
+                var r = new Rectangle(Theme.S(18), Theme.S(22), Theme.S(34), Theme.S(34));
+                using (var p = Theme.Round(r, Theme.S(8))) using (var b = new SolidBrush(Theme.Accent)) g.FillPath(b, p);
                 TextRenderer.DrawText(g, "DE", Theme.Bold, r, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                TextRenderer.DrawText(g, "Optimizer", Theme.H2, new Point(Theme.S(68), Theme.S(13)), Theme.Text);
-                TextRenderer.DrawText(g, "para PCs fracos", Theme.Small, new Point(Theme.S(69), Theme.S(33)), Theme.Muted);
+                TextRenderer.DrawText(g, "Optimizer", Theme.H2, new Rectangle(Theme.S(60), r.Y, Theme.S(140), r.Height), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             };
             _side.Controls.Add(logo);
 
             // Área de conteúdo + status
             _content = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
-            _status = new Panel { Dock = DockStyle.Bottom, Height = Theme.S(44), BackColor = Theme.Bg, Padding = new Padding(Theme.S(28), 0, Theme.S(20), 0) };
-            _statusL = new Lbl("Lendo as configurações atuais do Windows…", Theme.Small, Theme.Muted) { Location = new Point(Theme.S(28), Theme.S(14)) };
+            _status = new Panel { Dock = DockStyle.Bottom, Height = Theme.S(46), BackColor = Theme.Bg };
+            _statusL = new Lbl("Lendo as configurações atuais do Windows…", Theme.Small, Theme.Muted, false) { Location = new Point(Theme.S(28), Theme.S(14)), Height = Theme.S(20), AutoEllipsis = true };
             _restartBtn = new FlatBtn("Reiniciar agora", true) { Anchor = AnchorStyles.Right | AnchorStyles.Top };
             _restartBtn.Click += (s, e) => DoRestart();
             _status.Controls.Add(_statusL);
-            _status.Resize += (s, e) => _restartBtn.Location = new Point(_status.Width - _restartBtn.Width - Theme.S(20), Theme.S(4));
-            _status.Paint += (s, e) => { using (var p = new Pen(Theme.Border)) e.Graphics.DrawLine(p, Theme.S(28), 0, _status.Width - Theme.S(20), 0); };
+            _status.Resize += (s, e) => PlaceStatus();
 
-            Controls.Add(_content); Controls.Add(_status); Controls.Add(_side); Controls.Add(_titleBar);
+            Controls.Add(_content); Controls.Add(_status); Controls.Add(_titleBar); Controls.Add(_side);
 
-            AddPage("", "Início", new HomePage(this));
-            AddPage("", "Limpeza", new CleanPage(this));
-            AddPage("", "Memória", new RamPage(this));
-            AddPage("\uE774", "Navegador", new BrowserPage(this));
-            AddPage("", "Desempenho", new TweakPage(this, Category.Desempenho, "Desempenho", "Energia, CPU e GPU para jogos"));
-            AddPage("", "Modo Jogo", new GamePage(this));
-            AddPage("", "Programas", new ProgramsPage(this));
-            AddPage("", "Inicialização", new StartupPage(this));
-            AddPage("", "Arquivos", new FilesPage(this));
-            AddPage("", "Resolução", new ResolutionPage(this));
-            AddPage("", "Interface", new TweakPage(this, Category.Interface, "Interface", "Barra de tarefas e visual"));
-            AddPage("", "Serviços", new TweakPage(this, Category.Servicos, "Serviços", "Serviços do Windows em segundo plano"));
-            AddPage("", "Privacidade", new TweakPage(this, Category.Privacidade, "Privacidade", "Telemetria e coleta de dados"));
-            AddPage("", "Proteção", new GuardPage(this));
+            var ver = new Lbl("v2.7  ·  Windows " + (WinVer.IsWin11 ? "11" : "10"), Theme.Small, Color.FromArgb(120, 125, 135), false)
+            { Dock = DockStyle.Bottom, Padding = new Padding(Theme.S(18), 0, 0, 0), Height = Theme.S(32) };
 
-            var ver = new Lbl("v2.4  •  Windows " + (WinVer.IsWin11 ? "11" : "10"), Theme.Small, Color.FromArgb(80, 86, 98)) { Dock = DockStyle.Bottom, Padding = new Padding(Theme.S(24), 0, 0, Theme.S(12)), AutoSize = false, Height = Theme.S(32) };
-            _side.Controls.Add(ver);
+            AddPage("\uE80F", "Início", _home = new HomePage(this));
+            AddPage("\uE74D", "Limpeza", new Hub("Limpeza",
+                ("Limpeza rápida", new CleanPage(this)), ("Arquivos", new FilesPage(this)), ("Programas", new ProgramsPage(this))));
+            AddPage("\uE964", "Memória", new Hub("Memória",
+                ("Memória RAM", new RamPage(this)), ("Navegadores", new BrowserPage(this)), ("Segundo plano", new BackgroundPage(this))));
+            AddPage("\uE7FC", "Jogos", new Hub("Jogos",
+                ("Modo Jogo", new GamePage(this)), ("Resolução", new ResolutionPage(this)), ("Internet", new NetPage(this))));
+            AddPage("\uE945", "Ajustes", new Hub("Ajustes",
+                ("Desempenho", new TweakPage(this, Category.Desempenho, "Energia, processador e placa de vídeo")),
+                ("Interface", new TweakPage(this, Category.Interface, "Barra de tarefas e visual do Windows")),
+                ("Serviços", new TweakPage(this, Category.Servicos, "O que roda em segundo plano")),
+                ("Privacidade", new TweakPage(this, Category.Privacidade, "Telemetria e coleta de dados")),
+                ("Inicialização", new StartupPage(this))));
+            AddPage("\uE713", "Configurações", new Hub("Configurações",
+                ("Geral", new SettingsPage(this)), ("Saúde do PC", new HealthPage(this)), ("Drivers", new DriversPage(this)), ("Antivírus", new GuardPage(this))), true);
+            _side.Controls.Add(ver); ver.SendToBack();
 
             Select(0);
             SetupTray();
@@ -111,21 +113,122 @@ namespace DEOptimizer.UI
             _bg = new Timer { Interval = 3000 };
             _bg.Tick += (s, e) => { try { GameBooster.AutoPoll(); } catch { } try { BrowserOptimizer.Poll(); } catch { } };
             _bg.Start();
+            // Programas encerrados "para sempre": se voltarem escondidos, encerra de novo
+            _guard = new Timer { Interval = 10000 };
+            _guard.Tick += (s, e) => { if (Background.Any) Task.Run(() => Background.Poll()); };
+            _guard.Start();
+            Health.HeatWarning += msg => { try { BeginInvoke((Action)(() => Balloon("O PC está muito quente", msg, "Saúde do PC"))); } catch { } };
+            _heat = new Timer { Interval = 30000 };
+            _heat.Tick += (s, e) => Task.Run(() => { try { Health.PollHeat(); } catch (Exception ex) { Log.Error("Health.PollHeat", ex); } });
+            _heat.Start();
+            _drv = new Timer { Interval = 6 * 3600 * 1000 };
+            _drv.Tick += async (s, e) => await CheckDrivers();
+            _drv.Start();
             if (Reg.AppGet("Overlay") == "1") { try { OverlayForm.Toggle(true); OverlayForm.Instance?.Relayout(); } catch { } }
             Load += async (s, e) =>
             {
                 int dark = 1; try { Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4); } catch { }
                 var pg = Environment.GetEnvironmentVariable("DEOPT_PAGE");
-                if (int.TryParse(pg, out var pi) && pi >= 0 && pi < _pages.Count) Select(pi);
+                if (int.TryParse(pg, out var pi) && pi >= 0 && pi < _pages.Count) Select(pi); else if (!string.IsNullOrEmpty(pg)) GoTo(pg);
                 await Task.Run(() => AutoStart.EnsureAndRepair());
                 await RefreshState();
-                await CheckDefenderFirstRun();
+                if (Visible) await FirstRun();
+                await Task.Run(() => Health.Check());
+                WarnDisk();
+                await CheckDrivers();
             };
+        }
+
+        bool _firstRunDone;
+        /// <summary>Boas-vindas: as 3 perguntas (só para quem ainda não aplicou um nível) e depois o aviso do antivírus.</summary>
+        async Task FirstRun()
+        {
+            if (_firstRunDone) return;
+            _firstRunDone = true;
+            bool chose = Wizard.ShouldShow && RunWizard();
+            await CheckDefenderFirstRun();
+            if (chose) Select(0);
+        }
+
+        /// <summary>Abre o assistente e leva o nível sugerido para o Início. Não aplica nada.</summary>
+        public bool RunWizard()
+        {
+            using (var d = new WizardDialog(Recommendation.Compute(out _)))
+            {
+                var r = d.ShowDialog(this);
+                Wizard.Done();
+                if (r != DialogResult.OK) return false;
+                Select(0);
+                _home.Suggest(d.Result);
+                SetStatus("Nível sugerido: " + Presets.Name(d.Result) + ". Clique em Aplicar para continuar.");
+                return true;
+            }
+        }
+
+        string _balloonPage;
+        /// <summary>Aviso perto do relógio; clicar nele abre a tela indicada.</summary>
+        void Balloon(string title, string text, string page, ToolTipIcon icon = ToolTipIcon.Warning)
+        {
+            _balloonPage = page;
+            Tray.ShowBalloonTip(8000, title, text, icon);
+        }
+
+        /// <summary>Disco com sinal de falha: avisa uma vez por dia.</summary>
+        void WarnDisk()
+        {
+            var bad = Health.Last?.FirstOrDefault(i => i.Id.StartsWith("disk") && (i.Level == HealthLevel.Bad || i.Level == HealthLevel.Warn));
+            string today = DateTime.Today.ToString("yyyy-MM-dd");
+            if (bad == null || Reg.AppGet("DiskWarned") == today) return;
+            Reg.AppSet("DiskWarned", today);
+            Balloon("Problema no disco", bad.Title + ". " + bad.Text + ".", "Saúde do PC");
+        }
+
+        /// <summary>Uma vez por semana procura drivers novos e avisa. Instalar é sempre com a confirmação do usuário.</summary>
+        async Task CheckDrivers()
+        {
+            if (Busy || GameBooster.Active) return;
+            int n = await Task.Run(() => Drivers.AutoCheck());
+            if (n > 0) Balloon(n == 1 ? "1 driver para atualizar" : n + " drivers para atualizar", "Clique para ver a lista. Nada é instalado sem a sua confirmação.", "Drivers", ToolTipIcon.Info);
+        }
+
+        /// <summary>Pede a confirmação, cria o ponto de restauração e instala os drivers escolhidos.</summary>
+        public bool InstallingDrivers { get; private set; }
+        public async Task InstallDrivers(List<DriverUpdate> chosen)
+        {
+            if (Busy || chosen.Count == 0) return;
+            if (SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline)
+            {
+                MessageBox.Show(this, "Ligue o carregador antes de atualizar os drivers. Se a bateria acabar no meio, o aparelho pode parar de funcionar.", "Atualizar drivers", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            string list = string.Join("\n", chosen.Select(d => "• " + d.Name));
+            if (MessageBox.Show(this, (chosen.Count == 1 ? "Atualizar este driver?" : "Atualizar estes " + chosen.Count + " drivers?") + "\n\n" + list +
+                    "\n\nAntes, o app cria um ponto de restauração do Windows. Durante a instalação, a tela pode piscar e o som ou a internet podem parar por alguns segundos.",
+                    "Atualizar drivers", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) { SetStatus("Cancelado. Nenhum driver foi alterado."); return; }
+            Busy = true; StateChanged?.Invoke();
+            Drivers.InstallResult r;
+            try
+            {
+                SetStatus("Criando ponto de restauração (pode levar 1 minuto)…");
+                if (!await Task.Run(() => RestorePoint.Create()) && MessageBox.Show(this, "Não foi possível criar o ponto de restauração. Sem ele, fica mais difícil desfazer se um driver der problema.\n\nContinuar mesmo assim?",
+                        "Atualizar drivers", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                { SetStatus("Cancelado. Nenhum driver foi alterado."); return; }
+                InstallingDrivers = true;
+                r = await Task.Run(() => Drivers.Install(chosen, (i, n, text) => SetStatus($"Driver {i} de {n}: {text}…")));
+                if (r.Reboot) NeedRestart(RestartKind.Reboot);
+            }
+            catch (Exception ex) { Log.Error("InstallDrivers", ex); SetStatus("Não deu para atualizar os drivers. O detalhe ficou no log.", Theme.Danger); return; }
+            finally { InstallingDrivers = false; Busy = false; StateChanged?.Invoke(); }
+            string end = (r.Ok.Count == 1 ? "1 driver atualizado." : r.Ok.Count + " drivers atualizados.") + (r.Reboot ? " Reinicie o PC para terminar." : "");
+            if (r.Failed.Count > 0)
+                MessageBox.Show(this, end + "\n\nNão deu certo:\n" + string.Join("\n", r.Failed.Select(f => "• " + f)), "Atualizar drivers", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            SetStatus(end + (r.Failed.Count > 0 ? $" {r.Failed.Count} não deram certo." : ""), r.Failed.Count > 0 ? Theme.Warn : Theme.Good);
+            Reg.AppSet("DriverCheck", "");
         }
 
         async Task CheckDefenderFirstRun()
         {
-            // Mostra a aba Proteção uma vez, se o Defender estiver ativo e a pasta ainda não estiver excluída.
+            // Mostra a tela Antivírus uma vez, se o Defender estiver ativo e a pasta ainda não estiver excluída.
             if (Reg.AppGet("DefenderPrompted") == "1") return;
             bool offer = await Task.Run(() => Defender.IsActive() && !Defender.IsExcluded());
             Reg.AppSet("DefenderPrompted", "1");
@@ -134,25 +237,25 @@ namespace DEOptimizer.UI
                 "O antivírus do Windows (Defender) pode bloquear o DE Optimizer por engano, por ele ser um app novo e sem assinatura digital.\n\n" +
                 "Na próxima tela há um passo a passo de 1 minuto para liberar a pasta do app na Segurança do Windows.",
                 "Proteção do Windows", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            GoTo("Proteção");
+            GoTo("Antivírus");
         }
 
-        Control TitleBtn(string glyph, Action a, Color? hover)
+        Control TitleBtn(string glyph, string name, Action a, Color? hover)
         {
             var b = new Label
             {
-                Text = glyph, Font = new Font("Segoe MDL2 Assets", 8f), ForeColor = Theme.Muted, BackColor = Theme.Side,
+                Text = glyph, AccessibleName = name, Font = Theme.IconSmall, ForeColor = Theme.Muted, BackColor = Theme.Bg,
                 Width = Theme.S(46), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand
             };
             b.MouseEnter += (s, e) => { b.BackColor = hover ?? Theme.Card; b.ForeColor = Color.White; };
-            b.MouseLeave += (s, e) => { b.BackColor = Theme.Side; b.ForeColor = Theme.Muted; };
+            b.MouseLeave += (s, e) => { b.BackColor = Theme.Bg; b.ForeColor = Theme.Muted; };
             b.Click += (s, e) => a();
             return b;
         }
 
-        void AddPage(string glyph, string text, Page page)
+        void AddPage(string glyph, string text, Page page, bool bottom = false)
         {
-            var n = new NavItem(glyph, text) { Dock = DockStyle.Top };
+            var n = new NavItem(glyph, text) { Dock = bottom ? DockStyle.Bottom : DockStyle.Top };
             int idx = _pages.Count;
             n.Click += (s, e) => Select(idx);
             _side.Controls.Add(n);
@@ -170,10 +273,24 @@ namespace DEOptimizer.UI
             _pages[i].page.OnShown();
         }
 
+        /// <summary>Em que área do menu fica cada aba.</summary>
+        static readonly Dictionary<string, string> AreaOf = new Dictionary<string, string>
+        {
+            { "Limpeza rápida", "Limpeza" }, { "Arquivos", "Limpeza" }, { "Programas", "Limpeza" },
+            { "Memória RAM", "Memória" }, { "Navegadores", "Memória" }, { "Segundo plano", "Memória" },
+            { "Modo Jogo", "Jogos" }, { "Resolução", "Jogos" }, { "Internet", "Jogos" },
+            { "Desempenho", "Ajustes" }, { "Interface", "Ajustes" }, { "Serviços", "Ajustes" }, { "Privacidade", "Ajustes" }, { "Inicialização", "Ajustes" },
+            { "Geral", "Configurações" }, { "Saúde do PC", "Configurações" }, { "Drivers", "Configurações" }, { "Antivírus", "Configurações" },
+        };
+
+        /// <summary>Abre uma área ou uma aba pelo nome.</summary>
         public void GoTo(string name)
         {
-            int i = _pages.FindIndex(p => p.nav.Text == name);
-            if (i >= 0) Select(i);
+            string area = AreaOf.TryGetValue(name, out var a) ? a : name;
+            int i = _pages.FindIndex(p => p.nav.Text == area);
+            if (i < 0) return;
+            _pages[i].page.Open(name);
+            Select(i);
         }
 
         // ───────────── Estado ─────────────
@@ -291,10 +408,16 @@ namespace DEOptimizer.UI
             if (k <= _pending) return;
             _pending = k;
             _restartBtn.Text = k == RestartKind.Reboot ? "Reiniciar o PC" : "Reiniciar Explorer";
-            using (var g = CreateGraphics()) _restartBtn.Width = TextRenderer.MeasureText(g, _restartBtn.Text, _restartBtn.Font).Width + Theme.S(32);
-            _restartBtn.Location = new Point(_status.Width - _restartBtn.Width - Theme.S(20), Theme.S(4));
+            _restartBtn.FitWidth();
             if (!_status.Controls.Contains(_restartBtn)) _status.Controls.Add(_restartBtn);
             _restartBtn.BringToFront();
+            PlaceStatus();
+        }
+
+        void PlaceStatus()
+        {
+            _restartBtn.Location = new Point(_status.Width - _restartBtn.Width - Theme.S(32), Theme.S(4));
+            _statusL.Width = Math.Max(50, (_status.Controls.Contains(_restartBtn) ? _restartBtn.Left : _status.Width) - Theme.S(44));
         }
 
         void DoRestart()
@@ -307,7 +430,7 @@ namespace DEOptimizer.UI
             else
             {
                 Shell.RestartExplorer();
-                _pending = RestartKind.None; _status.Controls.Remove(_restartBtn);
+                _pending = RestartKind.None; _status.Controls.Remove(_restartBtn); PlaceStatus();
                 SetStatus("Explorer reiniciado.", Theme.Good);
             }
         }
@@ -346,9 +469,15 @@ namespace DEOptimizer.UI
             m.Items.Add("Sair", null, (s, e) => { _reallyExit = true; Close(); });
             Tray.ContextMenuStrip = m;
             Tray.DoubleClick += (s, e) => ShowFromTray();
+            Tray.BalloonTipClicked += (s, e) => { if (_balloonPage == null) return; ShowFromTray(); GoTo(_balloonPage); _balloonPage = null; };
+            Tray.BalloonTipClosed += (s, e) => _balloonPage = null;
         }
 
-        void ShowFromTray() { Show(); WindowState = FormWindowState.Normal; ShowInTaskbar = true; Activate(); }
+        async void ShowFromTray()
+        {
+            Show(); WindowState = FormWindowState.Normal; ShowInTaskbar = true; Activate();
+            if (StateLoaded) try { await FirstRun(); } catch (Exception ex) { Log.Error("FirstRun", ex); }
+        }
 
         protected override void SetVisibleCore(bool value)
         {
@@ -358,11 +487,17 @@ namespace DEOptimizer.UI
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            bool background = RamPage.AutoActive || GameBooster.Active || OverlayForm.Visible2 || ResolutionWatcher.Enabled || BrowserOptimizer.Enabled;
+            bool background = RamPage.AutoActive || GameBooster.Active || OverlayForm.Visible2 || ResolutionWatcher.Enabled || BrowserOptimizer.Enabled || Background.Any || Health.HeatAlert || Drivers.Auto;
             if (!_reallyExit && background && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true; Hide();
-                Tray.ShowBalloonTip(2500, "DE Optimizer", "Continuo rodando na bandeja para manter a RAM, o navegador e o Modo Jogo otimizados.", ToolTipIcon.Info);
+                Tray.ShowBalloonTip(2500, "DE Optimizer", "Continuo aqui na bandeja, cuidando do PC. Para fechar de vez, clique com o botão direito no ícone e escolha Sair.", ToolTipIcon.Info);
+                return;
+            }
+            if (InstallingDrivers && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true; _reallyExit = false;
+                MessageBox.Show(this, "Espere os drivers terminarem de instalar para fechar o app.", "Atualizar drivers", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             GameBooster.EndBoost();
@@ -408,13 +543,14 @@ namespace DEOptimizer.UI
                 BackColor = Theme.Bg, ForeColor = Theme.Text, BorderStyle = BorderStyle.None, Font = Theme.Small,
                 IntegralHeight = false, SelectionMode = SelectionMode.None
             };
+            list.HandleCreated += (s, e) => { try { Native.SetWindowTheme(list.Handle, "DarkMode_Explorer", null); } catch { } };
             foreach (var (t, on) in plan) list.Items.Add((on ? "  ✓  " : "  ↺  ") + t.Title + (t.Warning != null ? "   ⚠" : ""));
 
             _rp = new Toggle { On = true, Busy = false, Location = new Point(Theme.S(24), Theme.S(348)) };
             var rpl = new Lbl("Criar ponto de restauração antes (recomendado)", Theme.Body, Theme.Text) { Location = new Point(Theme.S(80), Theme.S(350)) };
 
             bool warn = plan.Any(x => x.on && x.t.Warning != null);
-            var wl = new Lbl(warn ? "⚠ Itens marcados desativam recursos ou proteções (impressora, Xbox, OneDrive, Spectre, Hyper-V…). Revise na página de cada categoria." : "",
+            var wl = new Lbl(warn ? "⚠ Os itens marcados desativam recursos ou proteções (impressora, Xbox, OneDrive, Spectre, Hyper-V…). Revise em Ajustes." : "",
                 Theme.Small, Theme.Warn, false) { Location = new Point(Theme.S(24), Theme.S(384)), Size = new Size(Theme.S(472), Theme.S(34)) };
 
             var ok = new FlatBtn("Aplicar", true) { Location = new Point(Theme.S(380), Theme.S(418)) };
@@ -456,9 +592,9 @@ namespace DEOptimizer.UI
                 list.Items.Add(it);
             }
             list.ShowItemToolTips = true;
-            list.HandleCreated += (s, e) => list.FitColumns(0, 1, 1.4f);
+            Shown += (s, e) => list.FitColumns(0, 1, 1.4f); // só aqui a barra de rolagem já conta na largura
 
-            var tip = new Lbl("Para medir o ganho real: na tela Início use \"Salvar antes\" e compare depois; no Modo Jogo, ligue o overlay e anote o FPS do mesmo jogo e cenário antes e depois.",
+            var tip = new Lbl("Para medir o ganho real: em Configurações, use \"Salvar antes\" e compare depois; no Modo Jogo, ligue o overlay e anote o FPS do mesmo jogo e cenário antes e depois.",
                 Theme.Small, Theme.Muted, false) { Location = new Point(Theme.S(24), Theme.S(470)), Size = new Size(Theme.S(812), Theme.S(36)) };
 
             int by = Theme.S(526);

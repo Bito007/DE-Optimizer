@@ -75,11 +75,12 @@ namespace DEOptimizer.Core
         {
             Reg.SetDword(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore", "SystemRestorePointCreationFrequency", 0);
             string drive = Path.GetPathRoot(Environment.SystemDirectory);
-            Shell.PowerShell("Enable-ComputerRestore -Drive '" + drive + "' -ErrorAction SilentlyContinue; " +
-                             "Checkpoint-Computer -Description 'DE Optimizer' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop; 'OK'", 300000);
-            // Confirma pela lista de pontos
-            string o = Shell.PowerShell("Get-ComputerRestorePoint | Where-Object { $_.Description -eq 'DE Optimizer' } | Select-Object -Last 1 | ForEach-Object { $_.CreationTime }", 60000);
-            return o.Trim().Length > 0;
+            // Compara o número do último ponto antes e depois: um ponto antigo não conta como novo
+            string o = Shell.PowerShell("Enable-ComputerRestore -Drive '" + drive + "' -ErrorAction SilentlyContinue; " +
+                             "$a = (Get-ComputerRestorePoint | Select-Object -Last 1).SequenceNumber; " +
+                             "Checkpoint-Computer -Description 'DE Optimizer' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop; " +
+                             "$b = (Get-ComputerRestorePoint | Select-Object -Last 1).SequenceNumber; if ($b -gt $a) { 'PONTO_' + 'NOVO' }", 300000);
+            return o.Contains("PONTO_NOVO");
         }
     }
 
